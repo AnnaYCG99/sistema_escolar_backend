@@ -29,6 +29,8 @@ urlpatterns = [
     #     path('total-usuarios/', administradores.TotalUsers.as_view()),
     #Login
         path('login/', auth.CustomAuthToken.as_view()),
+    #Verificar sesión
+        path('verificar-sesion/', auth.VerificarSesion.as_view()),
     #Logout
         path('logout/', auth.Logout.as_view())
 ]

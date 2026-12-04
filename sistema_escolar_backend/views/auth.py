@@ -54,6 +54,16 @@ class CustomAuthToken(ObtainAuthToken):
         return Response(data, 200)
 
 
+class VerificarSesion(generics.GenericAPIView):
+
+    # Responde 200 solo si el token enviado sigue siendo válido; si no, DRF responde 401 con "Invalid token."
+    # y el interceptor del frontend cierra la sesión
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def get(self, request, *args, **kwargs):
+        return Response({'valid': True})
+
+
 class Logout(generics.GenericAPIView):
 
     permission_classes = (permissions.IsAuthenticated,)

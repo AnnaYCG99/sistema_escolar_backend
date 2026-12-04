@@ -24,9 +24,13 @@ def a_fecha(valor):
     # Lanza ValueError si la fecha es inválida
     if valor in (None, ""):
         return None
-    fecha = parse_datetime(str(valor))
+    try:
+        fecha = parse_datetime(str(valor))
+        solo_fecha = parse_date(str(valor)) if fecha is None else None
+    except ValueError:
+        # Formato correcto pero fecha imposible, por ejemplo 1990-13-40
+        raise ValueError("Fecha inválida: " + str(valor))
     if fecha is None:
-        solo_fecha = parse_date(str(valor))
         if solo_fecha is None:
             raise ValueError("Fecha inválida: " + str(valor))
         fecha = datetime.combine(solo_fecha, datetime.min.time())
@@ -37,3 +41,31 @@ def a_fecha(valor):
 
 def mayusculas(valor):
     return valor.upper() if isinstance(valor, str) else valor
+
+
+def rol_de(user):
+    grupo = user.groups.first()
+    return grupo.name if grupo else None
+
+
+def prohibido(mensaje):
+    return Response({"message": mensaje}, 403)
+
+
+def id_valido(valor):
+    # Devuelve el id como entero, o None si falta o no es un número válido
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return None
+
+
+def buscar_perfil(modelo, id_registro):
+    # Perfil activo por id, o (None, respuesta de error) si el id es inválido o no existe
+    id_registro = id_valido(id_registro)
+    if id_registro is None:
+        return None, Response({"message": "El id es obligatorio y debe ser numérico"}, 400)
+    perfil = modelo.objects.select_related("user").filter(id=id_registro, user__is_active=True).first()
+    if perfil is None:
+        return None, Response({"message": "Registro no encontrado"}, 404)
+    return perfil, None
