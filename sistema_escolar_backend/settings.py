@@ -2,12 +2,30 @@ import os
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# Mantén la clave secreta en variables de entorno en producción
-SECRET_KEY = '-_&+lsebec(whhw!%n@ww&1j=4-^j_if9x8$q778+99oz&!ms2'
 
-DEBUG = True  # en desarrollo
+def lista_entorno(nombre):
+    # Convierte "a.com,b.com" en ["a.com", "b.com"] (ignora espacios y vacíos)
+    return [v.strip() for v in os.environ.get(nombre, "").split(",") if v.strip()]
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+
+# DEBUG se activa solo si la variable DEBUG vale "True" (en tu laptop no hace falta definirla:
+# si no existe DATABASE_URL asumimos que estamos en desarrollo local)
+EN_PRODUCCION = bool(os.environ.get("DATABASE_URL"))
+DEBUG = os.environ.get("DEBUG", "False" if EN_PRODUCCION else "True") == "True"
+
+# La clave secreta NUNCA va en el repositorio: en producción se define como variable de entorno
+SECRET_KEY = os.environ.get("SECRET_KEY")
+if not SECRET_KEY:
+    if EN_PRODUCCION:
+        raise RuntimeError("Falta la variable de entorno SECRET_KEY")
+    SECRET_KEY = "solo-para-desarrollo-local-no-usar-en-produccion"
+
+ALLOWED_HOSTS = ["localhost", "127.0.0.1"] + lista_entorno("ALLOWED_HOSTS")
+# Render define automáticamente el dominio del servicio en esta variable
+RENDER_EXTERNAL_HOSTNAME = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -24,6 +42,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',  # sirve los archivos estáticos en producción
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',     # CORS debe ir antes de CommonMiddleware
     'django.middleware.common.CommonMiddleware',
@@ -34,24 +53,23 @@ MIDDLEWARE = [
 ]
 
 # Configuración de CORS: define orígenes permitidos y quita CORS_ORIGIN_ALLOW_ALL
-CORS_ALLOWED_ORIGINS = [
-    'http://localhost:4200',
-]
+# En producción se agrega la URL del frontend (Vercel) con la variable CORS_ALLOWED_ORIGINS
+CORS_ALLOWED_ORIGINS = ['http://localhost:4200'] + lista_entorno("CORS_ALLOWED_ORIGINS")
+CSRF_TRUSTED_ORIGINS = lista_entorno("CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_CREDENTIALS = True
 
 ROOT_URLCONF = 'sistema_escolar_backend.urls'
 
 
-
-import os
-
 MEDIA_URL = "/media/"
 MEDIA_ROOT = os.path.join(BASE_DIR, "media")
 
 STATIC_URL = "/static/"
-# STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
-# TEMPLATES[0]["DIRS"] = [os.path.join(BASE_DIR, "templates")]
-# STATICFILES_DIRS = [os.path.join(BASE_DIR, "static")]
+STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")  # collectstatic deja aquí los archivos
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
 
 TEMPLATES = [
     {
@@ -71,15 +89,23 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'sistema_escolar_backend.wsgi.application'
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'OPTIONS': {
-            'read_default_file': os.path.join(BASE_DIR, "my.cnf"),
-            'charset': 'utf8mb4',
+if EN_PRODUCCION:
+    # Producción: PostgreSQL en Neon. La cadena de conexión llega en la variable DATABASE_URL
+    import dj_database_url
+    DATABASES = {
+        'default': dj_database_url.config(conn_max_age=600, ssl_require=True)
+    }
+else:
+    # Desarrollo local: MySQL de XAMPP configurado en my.cnf
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'OPTIONS': {
+                'read_default_file': os.path.join(BASE_DIR, "my.cnf"),
+                'charset': 'utf8mb4',
+            }
         }
     }
-}
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
@@ -95,7 +121,9 @@ USE_L10N = True
 USE_TZ = True
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-STATIC_URL = '/static/'
+# Render atiende por HTTPS a través de un proxy
+if EN_PRODUCCION:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 REST_FRAMEWORK = {
     'COERCE_DECIMAL_TO_STRING': False,
